@@ -71,7 +71,7 @@ class RuntimeDb internal constructor(context: Context, name: String = "runtime.d
             // реально прошла (не дубль token, иначе бы убили существующую задачу и потеряли ответ).
             writableDatabase.execSQL(
                 "UPDATE jobs SET state='superseded',detail='Объединено со следующим сообщением' " +
-                    "WHERE who=? AND kind IN ('SMS','notification') AND state='queued' AND id<>?", arrayOf(who, id))
+                    "WHERE who=? AND kind IN ('SMS','notification') AND state='queued' AND id<>?", arrayOf<Any>(who, id))
         }
         return id
     }
