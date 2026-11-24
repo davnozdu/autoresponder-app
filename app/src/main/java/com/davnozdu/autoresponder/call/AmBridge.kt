@@ -58,6 +58,7 @@ object AmBridge {
     private const val REC_ACK_TIMEOUT_MS = 16_000L
     private const val ACK_POLL_MS = 15L
 
+    @Synchronized
     private fun write(ctx: Context, line: String, timeoutMs: Long = ACK_TIMEOUT_MS) {
         val app = ctx.applicationContext
         try {

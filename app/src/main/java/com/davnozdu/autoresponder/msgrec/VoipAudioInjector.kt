@@ -123,18 +123,23 @@ internal class VoipAudioInjector(uid: Int, pcm: ByteArray,
         }
     }
 
-    @Synchronized override fun close() {
-        running = false
-        worker?.join(1000)
-        track?.let { t -> runCatching { t.stop() }; runCatching { t.release() } }
-        track = null
-        policy?.let { p ->
-            runCatching {
-                AudioManager::class.java.getDeclaredMethod("unregisterAudioPolicyAsyncStatic", policyClass)
-                    .apply { isAccessible = true }.invoke(null, p)
-            }.onFailure { System.err.println("inject unregister failed: ${it.message}") }
+    override fun close() {
+        val w = synchronized(this) {
+            running = false
+            worker.also { worker = null }
         }
-        policy = null
+        w?.join(1000)
+        synchronized(this) {
+            track?.let { t -> runCatching { t.stop() }; runCatching { t.release() } }
+            track = null
+            policy?.let { p ->
+                runCatching {
+                    AudioManager::class.java.getDeclaredMethod("unregisterAudioPolicyAsyncStatic", policyClass)
+                        .apply { isAccessible = true }.invoke(null, p)
+                }.onFailure { System.err.println("inject unregister failed: ${it.message}") }
+            }
+            policy = null
+        }
     }
 
     companion object {

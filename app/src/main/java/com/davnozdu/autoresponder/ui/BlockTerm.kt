@@ -117,8 +117,8 @@ internal fun BlockDialog(identity: String, name: String?, onDismiss: () -> Unit,
                 val exists = db.blacklistAll().firstOrNull {
                     com.davnozdu.autoresponder.rules.NameMatch.matches(id, it.identity)
                 }
-                if (exists != null) db.blacklistUpsert(exists.copy(untilTs = until))
-                else db.blacklistUpsert(BlackEntry(0, id, name, false, null, untilTs = until))
+                if (exists != null) db.blacklistUpsert(exists.copy(onCalls = false, untilTs = until))
+                else db.blacklistUpsert(BlackEntry(0, id, name, false, null, onCalls = false, untilTs = until))
                 onDone(fmtUntil(until))
             }) { Text("Заблокировать") }
         },

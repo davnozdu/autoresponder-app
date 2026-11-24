@@ -23,7 +23,7 @@ object SegmentBudget {
     /** Максимум символов, чтобы уложиться в maxSegments (грубая оценка для промпта LLM). */
     fun charBudget(sampleLang: String, maxSegments: Int): Int {
         // По языку заранее знаем кодировку ответа.
-        val ucs2 = sampleLang == "ru" || sampleLang == "cs"
+        val ucs2 = sampleLang == "ru" || sampleLang == "cs" || sampleLang == "uk"
         val per = if (ucs2) 67 else 153
         val single = if (ucs2) 70 else 160
         return if (maxSegments <= 1) single else per * maxSegments

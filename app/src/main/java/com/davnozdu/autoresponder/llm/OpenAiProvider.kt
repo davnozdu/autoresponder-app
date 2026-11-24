@@ -11,8 +11,13 @@ class OpenAiProvider(private val cfg: LlmConfig) : LlmProvider {
 
     private fun base() = cfg.baseUrl.ifBlank { "https://api.openai.com" }.trimEnd('/')
 
+    private fun endpoint(path: String): String {
+        val b = base()
+        return if (b.endsWith("/v1") || b.endsWith("/openai")) "$b/$path" else "$b/v1/$path"
+    }
+
     override fun listModels(): List<String> {
-        val req = Request.Builder().url("${base()}/v1/models")
+        val req = Request.Builder().url(endpoint("models"))
             .header("Authorization", "Bearer ${cfg.apiKey}").get().build()
         Http.client.newCall(req).execute().use { r ->
             if (!r.isSuccessful) error("HTTP ${r.code}: ${r.body?.string()?.take(200)}")
@@ -34,7 +39,7 @@ class OpenAiProvider(private val cfg: LlmConfig) : LlmProvider {
             .put("messages", messages)
             .put("max_tokens", maxTokens)
             .toString().toRequestBody(Http.JSON.toMediaType())
-        val req = Request.Builder().url("${base()}/v1/chat/completions")
+        val req = Request.Builder().url(endpoint("chat/completions"))
             .header("Authorization", "Bearer ${cfg.apiKey}").post(body).build()
         Http.client(think).newCall(req).execute().use { r ->
             val raw = r.body?.string()

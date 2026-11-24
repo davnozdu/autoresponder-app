@@ -78,9 +78,10 @@ object Updater {
             val file = File(context.cacheDir, "update.apk")
             http.newCall(Request.Builder().url(url).get().build()).execute().use { r ->
                 if (!r.isSuccessful) return null
-                file.outputStream().use { out -> r.body?.byteStream()?.copyTo(out) }
+                val body = r.body ?: return null
+                file.outputStream().use { out -> body.byteStream().copyTo(out) }
             }
-            file
+            if (file.length() <= 0L) null else file
         } catch (e: Exception) { null }
     }
 
@@ -100,7 +101,7 @@ object Updater {
 
     private fun rootInstall(file: File): Boolean {
         return try {
-            val p = Runtime.getRuntime().exec(arrayOf("su", "-c", "pm install -r -d \"${file.absolutePath}\""))
+            val p = Runtime.getRuntime().exec(arrayOf("su", "-c", "pm install -r \"${file.absolutePath}\""))
             p.waitFor() == 0
         } catch (e: Exception) { false }
     }

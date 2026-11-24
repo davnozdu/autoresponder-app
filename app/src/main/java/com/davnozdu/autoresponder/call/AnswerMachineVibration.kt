@@ -20,6 +20,12 @@ internal class AnswerMachineVibration(private val context: Context) {
     private val vibrator = context.getSystemService(Vibrator::class.java)
 
     @Synchronized
+    fun reset() {
+        stop()
+        closed = false
+    }
+
+    @Synchronized
     fun start(seconds: Int, intervalSec: Int, scope: CoroutineScope) {
         // stop() is terminal, including an IDLE/DND event racing with answerCall().
         if (closed || pulseJob != null || !dndAllowsVibration() || vibrator?.hasVibrator() != true) return

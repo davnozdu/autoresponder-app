@@ -60,22 +60,20 @@ class RuntimeDb internal constructor(context: Context, name: String = "runtime.d
         val now = System.currentTimeMillis()
         // Prune terminal metadata only. Never evict work to make room for new events.
         pruneIfDue(now)
-        if (availableInMs > 0) {
-            // Сборка сообщений в одну реплику: новое сообщение от того же адресата отменяет
-            // более раннее ещё не начатое ожидание (SMS/мессенджер) — отвечаем один раз на
-            // всё, что пришло за окно тишины [Settings.batchWaitMs], а не на каждое сообщение
-            // отдельно. Уже начатую (running/sending) обработку не трогаем — она либо уже
-            // отправляет ответ, либо вот-вот отправит; новое сообщение просто заведёт свой
-            // отдельный батч.
-            writableDatabase.execSQL(
-                "UPDATE jobs SET state='superseded',detail='Объединено со следующим сообщением' " +
-                    "WHERE who=? AND kind IN ('SMS','notification') AND state='queued'", arrayOf(who))
-        }
-        return writableDatabase.insertWithOnConflict("jobs", null, ContentValues().apply {
+        val id = writableDatabase.insertWithOnConflict("jobs", null, ContentValues().apply {
             put("token", token); put("who", who); put("kind", kind); put("payload", payload)
             put("created", now); put("expires", now + ttl); put("state", "queued")
             put("available", now + availableInMs)
         }, SQLiteDatabase.CONFLICT_IGNORE)
+        if (id > 0 && availableInMs > 0) {
+            // Сборка сообщений в одну реплику: новое сообщение от того же адресата отменяет
+            // более раннее ещё не начатое ожидание (SMS/мессенджер) — только если вставка
+            // реально прошла (не дубль token, иначе бы убили существующую задачу и потеряли ответ).
+            writableDatabase.execSQL(
+                "UPDATE jobs SET state='superseded',detail='Объединено со следующим сообщением' " +
+                    "WHERE who=? AND kind IN ('SMS','notification') AND state='queued' AND id<>?", arrayOf(who, id))
+        }
+        return id
     }
     @Synchronized fun recover() {
         writableDatabase.execSQL("UPDATE jobs SET state='queued' WHERE state='running'")
@@ -118,9 +116,10 @@ class RuntimeDb internal constructor(context: Context, name: String = "runtime.d
         // Задание считается закрытым, из какого бы транспорта оно ни вернулось: SmsSender и
         // Outgoing уводят его в sending/submitted/sent, и прежнее условие (running/external)
         // оставляло отвеченные SMS в подвешенном состоянии — на телефоне таких висело 4.
+        // 'queued' НЕ закрываем: defer() переводит задачу обратно в 'queued' для повтора.
         writableDatabase.execSQL(
             "UPDATE jobs SET state='done',detail=CASE WHEN detail='' THEN 'Обработано по правилам' ELSE detail END " +
-                "WHERE id=? AND state NOT IN ('done','expired','superseded','failed','uncertain')", arrayOf(id))
+                "WHERE id=? AND state NOT IN ('done','expired','superseded','failed','uncertain','queued')", arrayOf(id))
     }
     @Synchronized fun defer(id: Long, millis: Long) {
         writableDatabase.execSQL("UPDATE jobs SET state='queued',detail='Ожидает подтверждения предыдущей SMS',available=? WHERE id=?", arrayOf(System.currentTimeMillis()+millis,id))
@@ -143,19 +142,19 @@ class RuntimeDb internal constructor(context: Context, name: String = "runtime.d
     private fun aliasMap(): Map<String, String> {
         aliasCache?.let { return it }
         val m = HashMap<String, String>()
-        runCatching {
+        val ok = runCatching {
             readableDatabase.rawQuery("SELECT identity, canonical FROM aliases", null).use { c ->
                 while (c.moveToNext()) m[c.getString(0)] = c.getString(1)
             }
-        }
-        aliasCache = m
+        }.isSuccess
+        if (ok) aliasCache = m
         return m
     }
     fun canonical(identity: String): String = aliasMap()[identity] ?: identity
     @Synchronized fun bind(identity: String, canonical: String) {
         if (identity == canonical) return
-        aliasCache = null
         writableDatabase.insertWithOnConflict("aliases", null, ContentValues().apply { put("identity", identity); put("canonical", canonical) }, SQLiteDatabase.CONFLICT_REPLACE)
+        aliasCache = null
         control(identity)?.let { c ->
             val current = control(canonical)
             if (current == null || c.cutoff > current.cutoff) setControl(canonical, c.until, c.cutoff)

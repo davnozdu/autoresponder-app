@@ -238,6 +238,12 @@ class NotifListenerService : NotificationListenerService() {
             if (NotifResponder.isServiceNotification(sender, text)) {
                 drop("служебное уведомление мессенджера, не сообщение"); return
             }
+            // Заглушки (фото без подписи, стикер, реакция) отсекаем ДО постановки в EventQueue:
+            // иначе в окне склейки они пометят предыдущий текстовый вопрос как superseded и
+            // сами отбросятся, оставив клиента без ответа.
+            if (!NotifText.isVoice(text) && NotifText.isNotAMessage(text)) {
+                drop("заглушка/не сообщение (фото/реакция/стикер)"); return
+            }
 
             val hasReply = n.actions?.any { !it.remoteInputs.isNullOrEmpty() } == true
             EventLog(this).add("NOTIF[$tag] from='${sender.take(20)}' group=${ex.isGroup} reply=$hasReply text='${text.take(36)}'")

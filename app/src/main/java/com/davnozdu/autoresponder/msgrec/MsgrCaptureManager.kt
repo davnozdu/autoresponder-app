@@ -131,6 +131,7 @@ object MsgrCaptureManager {
 
     @Synchronized
     private fun evaluate() {
+        if (!enabled) return
         val ctx = appCtx ?: return
         // A messenger call is exactly the window in which the device is in MODE_IN_COMMUNICATION.
         // Outside it there is no call, but stop only after a debounce so the setup-time bounce does
@@ -216,11 +217,13 @@ object MsgrCaptureManager {
         // Ждём в отдельном потоке и только потом разрешаем новый старт: пока воркер жив,
         // evaluate() не должен поднимать вторую сессию поверх первой (хост однопоточный,
         // получались висящий клиент, фантомные сессии и дубли записей).
-        pendingStopJoin = Thread {
+        val joinThread = Thread {
             runCatching { job.worker.join(15_000) }
             synchronized(joinLock) { if (pendingStopJoin === Thread.currentThread()) pendingStopJoin = null }
             evaluate()
-        }.apply { name = "msgr-stop-join"; isDaemon = true; start() }
+        }.apply { name = "msgr-stop-join"; isDaemon = true }
+        synchronized(joinLock) { pendingStopJoin = joinThread }
+        joinThread.start()
     }
 
     @Volatile private var pendingStopJoin: Thread? = null

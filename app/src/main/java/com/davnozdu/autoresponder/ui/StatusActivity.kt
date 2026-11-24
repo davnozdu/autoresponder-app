@@ -10,7 +10,9 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings as AndroidSettings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
@@ -42,8 +44,11 @@ private data class Check(val name: String, val ok: Boolean, val fix: (() -> Unit
 fun StatusScreen() {
     val ctx = LocalContext.current
     var refresh by remember { mutableStateOf(0) }
+    val roleLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { refresh++ }
 
-    val checks = remember(refresh) { buildChecks(ctx) }
+    val checks = remember(refresh) { buildChecks(ctx) { roleLauncher.launch(it) } }
 
     Scaffold(topBar = {
             TopAppBar(title = { Text("Состояние") },
@@ -108,13 +113,13 @@ fun StatusScreen() {
     }
 }
 
-private fun buildChecks(ctx: Context): List<Check> {
+private fun buildChecks(ctx: Context, launchRole: (Intent) -> Unit): List<Check> {
     val list = ArrayList<Check>()
     val rm = ctx.getSystemService(RoleManager::class.java)
     list.add(Check("Роль скрининга звонков",
         rm?.isRoleHeld(RoleManager.ROLE_CALL_SCREENING) == true) {
         if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING))
-            ctx.startActivity(rm.createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING))
+            launchRole(rm.createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING))
     })
     list.add(Check("Доступ к уведомлениям (мессенджеры)",
         com.davnozdu.autoresponder.notif.NotifListenerService.isConnected) {

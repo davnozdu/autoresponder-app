@@ -281,8 +281,9 @@ object CrmFlow {
                 CrmState.put(context, key, CrmState.Kind.CHOICE, st.records, st.question, talk, st.retries + 1)
                 return CrmText.choose(st.records, talk)
             }
-            // Второй промах — не мучаем: отдаём всё разом и уходим из режима выбора.
-            CrmState.clear(context, key)
+            // Второй промах — не мучаем: отдаём всё разом и переводим в ASK, т.к. CrmText.all()
+            // явно предлагает ответить «ДА» для связи с мастером.
+            CrmState.put(context, key, CrmState.Kind.ASK, st.records, st.question, talk)
             log.add("CRM[$key] выбор не удался, отдаю все статусы")
             return CrmText.all(st.records, talk)
         }
@@ -291,16 +292,21 @@ object CrmFlow {
         val yes = if (st != null && st.kind == CrmState.Kind.ASK) yesWithQuestion(text) else null
         if (yes != null) {
             val rec = st!!.records.firstOrNull()
-            CrmState.clear(context, key)
-            if (rec == null) return null
-            if (!rec.canAsk) return CrmText.askClosed(talk)
-            val phone = phones.firstOrNull { it.filter { c -> c.isDigit() }.length >= 6 } ?: return null
+            if (rec == null) { CrmState.clear(context, key); return null }
+            if (!rec.canAsk) { CrmState.clear(context, key); return CrmText.askClosed(talk) }
+            val phone = phones.firstOrNull { it.filter { c -> c.isDigit() }.length >= 6 }
+                ?: run { CrmState.clear(context, key); return null }
             // Клиент дописал вопрос после «ДА» — уходит он; иначе тот, с которого
             // начался разговор.
             val question = yes.ifBlank { st.question }
             val err = CrmApi.ask(context, phone, rec.entity, rec.id, question, channel)
             log.add("CRM[$key] вопрос мастеру по ${rec.number}: ${err ?: "принят"}")
-            return if (err == null) CrmText.asked(talk) else CrmText.askFailed(talk)
+            // Стираем состояние только при успехе: если CRM не ответила, клиент сможет повторить «ДА».
+            if (err == null) {
+                CrmState.clear(context, key)
+                return CrmText.asked(talk)
+            }
+            return CrmText.askFailed(talk)
         }
 
         // 3. Новый вопрос о статусе.

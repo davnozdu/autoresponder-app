@@ -24,14 +24,19 @@ object Importer {
         nameCache.getOrPut(num) { ContactUtil.nameFor(context, num) }
 
     /** @return число импортированных записей. */
-    fun importAll(context: Context): Int {
+    @Synchronized fun importAll(context: Context): Int {
         val app = context.applicationContext
         val db = HistoryDb.get(app)
         nameCache.clear()
+        threadCache.clear()
         // Одна транзакция на весь импорт вместо отдельной на каждую вставку.
-        return db.inTransaction {
-            importSms(app, db) + importCalls(app, db)
-        }.also { nameCache.clear(); threadCache.clear() }
+        return try {
+            db.inTransaction {
+                importSms(app, db) + importCalls(app, db)
+            }
+        } finally {
+            nameCache.clear(); threadCache.clear()
+        }
     }
 
     /**
@@ -45,11 +50,16 @@ object Importer {
      * @param since брать записи новее этого момента (мс).
      * @return число добавленных записей.
      */
-    fun importSmsSince(context: Context, since: Long): Int {
+    @Synchronized fun importSmsSince(context: Context, since: Long): Int {
         val app = context.applicationContext
         val db = HistoryDb.get(app)
-        return db.inTransaction { importSms(app, db, since) }
-            .also { nameCache.clear(); threadCache.clear() }
+        nameCache.clear()
+        threadCache.clear()
+        return try {
+            db.inTransaction { importSms(app, db, since) }
+        } finally {
+            nameCache.clear(); threadCache.clear()
+        }
     }
 
     private fun importSms(context: Context, db: HistoryDb, since: Long = 0L): Int {

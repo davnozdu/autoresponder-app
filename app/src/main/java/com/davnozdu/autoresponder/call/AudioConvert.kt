@@ -145,14 +145,19 @@ object AudioConvert {
             // потоке звонка без таймаута. Границу проверяем ДО арифметики, а не после.
             val sz = bb.getInt(pos + 4).toLong() and 0xFFFFFFFFL
             val body = pos + 8
+            if (id == "data") {
+                // Нефинализированный WAV (sz == 0 или 0xFFFFFFFF / больше остатка файла) —
+                // читаем всё до конца файла, согласованно с probeWavDurationSec().
+                dataOff = body
+                val avail = bytes.size - body
+                dataLen = if (sz == 0L || sz > avail) avail else sz.toInt()
+                break
+            }
             if (sz > bytes.size - body) break // усечённый/битый chunk — дальше не парсим
-            when (id) {
-                "fmt " -> if (body + 16 <= bytes.size) {
-                    channels = bb.getShort(body + 2).toInt()
-                    rate = bb.getInt(body + 4)
-                    bits = bb.getShort(body + 14).toInt()
-                }
-                "data" -> { dataOff = body; dataLen = sz.toInt() }
+            if (id == "fmt " && body + 16 <= bytes.size) {
+                channels = bb.getShort(body + 2).toInt()
+                rate = bb.getInt(body + 4)
+                bits = bb.getShort(body + 14).toInt()
             }
             if (dataOff >= 0 && rate > 0) break
             pos = body + sz.toInt() + (sz.toInt() and 1) // чанки выровнены по 2 байта; body+8 гарантирует рост даже при sz=0

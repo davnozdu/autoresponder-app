@@ -54,15 +54,27 @@ object CallerOverlay {
     /** @param onlyIfShown перерисовать, только если окно этого номера ещё на экране
      *  (дополнение данными CRM не должно поднимать окно, которое владелец уже закрыл). */
     fun show(context: Context, number: String, lookup: CrmLookup?, onlyIfShown: Boolean = false) {
+        showInternal(context, number, lookup, onlyIfShown, null)
+    }
+
+    private fun showInternal(
+        context: Context,
+        number: String,
+        lookup: CrmLookup?,
+        onlyIfShown: Boolean,
+        newAcceptDecline: AcceptDecline?,
+    ) {
         val app = context.applicationContext
         if (!AndroidSettings.canDrawOverlays(app)) return   // модуль ещё не выдал — молча живём уведомлением
         main.post {
             if (onlyIfShown && shownFor != number) return@post
             runCatching {
-                // Разные звонки — старые кнопки Ответить/Отклонить не имеют смысла для НОВОГО
-                // номера. Тот же номер (перерисовка карточки после прихода данных CRM из
-                // CallerCardNotifier.onIncoming) — кнопки сохраняются, см. showScreening.
-                if (acceptDeclineFor != null && acceptDeclineFor != number) {
+                // Устанавливаем/проверяем кнопки строго на главном потоке: иначе поставленный
+                // ранее hide() успевал стереть acceptDecline после вызова showScreening() с фона.
+                if (newAcceptDecline != null) {
+                    acceptDecline = newAcceptDecline
+                    acceptDeclineFor = number
+                } else if (acceptDeclineFor != null && acceptDeclineFor != number) {
                     acceptDecline = null; acceptDeclineFor = null
                 }
                 val screening = acceptDecline != null
@@ -92,9 +104,8 @@ object CallerOverlay {
      *  трактуются как «Отклонить», а не тихое закрытие — иначе абонент повисал бы без решения. */
     fun showScreening(context: Context, number: String, lookup: CrmLookup?,
                        onAccept: () -> Unit, onDecline: () -> Unit, onTransfer: () -> Unit) {
-        acceptDecline = AcceptDecline(onAccept, onDecline, onTransfer)
-        acceptDeclineFor = number
-        show(context, number, lookup)
+        showInternal(context, number, lookup, onlyIfShown = false,
+            newAcceptDecline = AcceptDecline(onAccept, onDecline, onTransfer))
     }
 
     fun hide(context: Context) {

@@ -74,7 +74,8 @@ object EventQueue {
                             val p = JSONObject(job.payload)
                             if (job.kind == "notification") NotifResponder.replay(app, p, job.id, job.created)
                             else Responder.process(app, p.optString("number"), p.optString("text").ifBlank { null },
-                                Kind.valueOf(job.kind), p.optInt("subId", -1), job.id, job.created)
+                                Kind.valueOf(job.kind), p.optInt("subId", -1), job.id, job.created,
+                                fromQuietHold = p.optBoolean("quietHold", false))
                             db.finish(job.id)
                         } catch (e: Exception) {
                             if (e is CancellationException) throw e

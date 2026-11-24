@@ -42,6 +42,7 @@ class AnswerMachineService : Service() {
     private var watcher: BroadcastReceiver? = null
     private val callVibration by lazy { AnswerMachineVibration(applicationContext) }
     @Volatile private var callAlertPeer: String? = null
+    @Volatile private var currentStartId: Int = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -68,12 +69,14 @@ class AnswerMachineService : Service() {
             return START_NOT_STICKY
         }
         busy = true
+        currentStartId = startId
         active = this
         // Флаги сессии обнуляем: они поля экземпляра, и если новый звонок приходит в окно
         // между busy=false и onDestroy, onStartCommand выполняется на ТОМ ЖЕ экземпляре со
         // stale idle=true — answerCall пропускал паузу, waitIdleKeepingSilent выходил сразу,
         // и абонент получал мгновенный отбой.
         idle = false; offhook = false; accepted = false; declined = false; transferred = false
+        callVibration.reset()
         scope.launch {
             try {
                 when (reason) {
@@ -86,7 +89,7 @@ class AnswerMachineService : Service() {
                 // Штатное завершение (onDestroy → scope.cancel()) не должно выглядеть сбоем.
             }
             catch (e: Exception) { EventLog(applicationContext).add("AM: сбой (${e.message})") }
-            finally { callVibration.stop(); busy = false; stopSelfSafe() }
+            finally { callVibration.stop(); busy = false; stopSelfSafe(startId) }
         }
         return START_NOT_STICKY
     }
@@ -446,6 +449,7 @@ class AnswerMachineService : Service() {
                 AmBridge.recSave(app, ownRecPath)
                 val ownFile = java.io.File(ownRecPath)
                 if (ownFile.exists() && ownFile.length() > 44) {
+                    RecordingLinker.awaitStable(ownFile)
                     val dur = RecordingLinker.durationMs(ownFile.absolutePath)
                     db.amRecSetFile(recId, ownFile.absolutePath, dur)
                     com.davnozdu.autoresponder.notif.AutoNotifications.showAmRec(app, name, number, dur)
@@ -455,6 +459,7 @@ class AnswerMachineService : Service() {
                 }
                 // OEM-запись (если штатный рекордер поймал звонок с начала) сохраняем ОТДЕЛЬНОЙ,
                 // НЕ главной записью — своим recId, не переиспользуя recId выше.
+                waitIdleOr(5_000L)
                 val oemLink = RecordingLinker.linkLatest(app, number, start)
                 if (oemLink != null) {
                     // heard=true сразу: это ДОПОЛНИТЕЛЬНАЯ копия того же звонка (спека, §3) —
@@ -560,12 +565,31 @@ class AnswerMachineService : Service() {
         }
     }
 
+    private fun probeIdleFallback(tm: TelephonyManager?, am: AudioManager?) {
+        runCatching {
+            val state = tm?.callState
+            val inCall = am?.mode == AudioManager.MODE_IN_CALL ||
+                am?.mode == AudioManager.MODE_IN_COMMUNICATION
+            if (state == TelephonyManager.CALL_STATE_IDLE && !inCall) {
+                idle = true; offhook = false
+                EventLog(applicationContext).add("AM: отбой определён опросом линии (broadcast IDLE не пришёл)")
+            }
+        }
+    }
+
     private suspend fun waitScreeningDecision(budgetMs: Long, am: AudioManager) {
+        val tm = applicationContext.getSystemService(TelephonyManager::class.java)
         val deadline = System.currentTimeMillis() + budgetMs
+        var lastProbe = System.currentTimeMillis()
         while (System.currentTimeMillis() < deadline && !idle && !accepted && !declined && !transferred) {
             runCatching { am.isMicrophoneMute = true }
             runCatching { am.adjustStreamVolume(AudioManager.STREAM_VOICE_CALL, AudioManager.ADJUST_MUTE, 0) }
             delay(300)
+            val now = System.currentTimeMillis()
+            if (!idle && now - lastProbe >= 1_500L) {
+                lastProbe = now
+                probeIdleFallback(tm, am)
+            }
         }
         // Время вышло, а владелец так и не отреагировал — автоматический переброс на
         // автоответчик, равнозначно нажатию кнопки (см. спеку: "5 минут" — это именно этот
@@ -660,7 +684,9 @@ class AnswerMachineService : Service() {
      *  подсветку через пару секунд, а на реальном звонке проверялось, что более редкий тик
      *  делает системные вспышки экрана на ответе/отбое заметными глазом. */
     private suspend fun waitIdleKeepingSilent(budgetMs: Long, app: Context, am: AudioManager, silentToOwner: Boolean) {
+        val tm = app.getSystemService(TelephonyManager::class.java)
         val deadline = System.currentTimeMillis() + budgetMs
+        var lastProbe = System.currentTimeMillis()
         while (System.currentTimeMillis() < deadline && !idle) {
             runCatching { am.isMicrophoneMute = true }
             // ADJUST_MUTE, не явный индекс — см. комментарий у шага 2 в runFlow: индекс
@@ -672,6 +698,11 @@ class AnswerMachineService : Service() {
             // binder-вызовов вместо ~10000. Поведение мьюта при таком тике ещё нужно проверить
             // на живом звонке; если система начнёт отпускать звук — вернуть 30 мс.
             delay(100)
+            val now = System.currentTimeMillis()
+            if (!idle && now - lastProbe >= 1_500L) {
+                lastProbe = now
+                probeIdleFallback(tm, am)
+            }
         }
     }
 
@@ -817,12 +848,13 @@ class AnswerMachineService : Service() {
         }
     }
 
-    private fun stopSelfSafe() {
+    private fun stopSelfSafe(startId: Int) {
+        if (currentStartId != startId) return
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) stopForeground(STOP_FOREGROUND_REMOVE)
             else @Suppress("DEPRECATION") stopForeground(true)
         }
-        stopSelf()
+        stopSelf(startId)
     }
 
     override fun onDestroy() {
@@ -856,9 +888,13 @@ class AnswerMachineService : Service() {
             am.isMicrophoneMute = false
             am.adjustStreamVolume(AudioManager.STREAM_VOICE_CALL, AudioManager.ADJUST_UNMUTE, 0)
         }
-        AmBridge.muteOut(applicationContext, false)
-        AmBlockOverlay.hide(applicationContext)
-        AmBridge.blockOff(applicationContext)
+        val app = applicationContext
+        AmBlockOverlay.hide(app)
+        // Не блокируем главный поток в onDestroy() циклом ожидания ACK из AmBridge.write().
+        Thread({
+            AmBridge.muteOut(app, false)
+            AmBridge.blockOff(app)
+        }, "am-destroy-cleanup").start()
     }
 
     companion object {

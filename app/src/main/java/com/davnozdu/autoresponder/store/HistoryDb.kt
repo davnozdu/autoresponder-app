@@ -251,6 +251,7 @@ class HistoryDb internal constructor(context: Context, name: String = "history.d
      *  По умолчанию SQLiteOpenHelper бросает SQLiteDowngradeFailedException и приложение крашится. */
     override fun onDowngrade(db: SQLiteDatabase, oldV: Int, newV: Int) {
         createBlacklist(db); createQa(db); createBlPending(db); createSmsHold(db); createInboxDone(db)
+        createAmRec(db); createRecLinked(db)
         // Таблица могла остаться из бэкапа старой схемы — CREATE IF NOT EXISTS её не тронет,
         // а SELECT с новыми колонками упадёт. ALTER'ы безопасны: дубликат глотается.
         addColumn(db, "ALTER TABLE blacklist ADD COLUMN on_sms INTEGER NOT NULL DEFAULT 1")
@@ -260,6 +261,8 @@ class HistoryDb internal constructor(context: Context, name: String = "history.d
         addColumn(db, "ALTER TABLE blacklist ADD COLUMN call_prompt_lang TEXT")
         addColumn(db, "ALTER TABLE blacklist ADD COLUMN until_ts INTEGER NOT NULL DEFAULT 0")
         addColumn(db, "ALTER TABLE events ADD COLUMN auto INTEGER NOT NULL DEFAULT 0")
+        addColumn(db, "ALTER TABLE am_rec ADD COLUMN transcript TEXT")
+        runCatching { db.execSQL("CREATE INDEX IF NOT EXISTS idx_num_ts ON events(number, ts)") }
     }
 
     /** Выполнить блок в одной транзакции (массовые вставки на порядок быстрее). */
@@ -426,6 +429,12 @@ class HistoryDb internal constructor(context: Context, name: String = "history.d
         return res
     }
 
+    /** Сбросить все in-memory кэши (например, после Backup.restore). */
+    fun invalidateCaches() {
+        keysCache = null
+        blCache = null
+    }
+
     /** Все ключи веток (значения events.number) — для склейки истории одного человека. */
     fun distinctKeys(): List<String> {
         keysCache?.let { c -> synchronized(c) { return c.toList() } }
@@ -433,7 +442,7 @@ class HistoryDb internal constructor(context: Context, name: String = "history.d
         readableDatabase.rawQuery("SELECT DISTINCT number FROM events", null)
             .use { c -> while (c.moveToNext()) res.add(c.getString(0)) }
         keysCache = res
-        return res
+        return res.toList()
     }
 
     /**
@@ -575,7 +584,6 @@ class HistoryDb internal constructor(context: Context, name: String = "history.d
         return res
     }
     fun blacklistUpsert(e: BlackEntry) {
-        blCache = null
         val cv = ContentValues().apply {
             put("identity", e.identity); put("name", e.name)
             put("via_llm", if (e.viaLlm) 1 else 0); put("prompt", e.prompt)
@@ -585,16 +593,18 @@ class HistoryDb internal constructor(context: Context, name: String = "history.d
         }
         if (e.id > 0) writableDatabase.update("blacklist", cv, "_id=?", arrayOf(e.id.toString()))
         else writableDatabase.insert("blacklist", null, cv)
+        blCache = null
     }
     fun blacklistDelete(id: Long) {
-        blCache = null
         writableDatabase.delete("blacklist", "_id=?", arrayOf(id.toString()))
+        blCache = null
     }
 
     /** Удалить записи с истёкшим сроком блокировки. Возвращает, сколько удалено. */
     fun blacklistPurgeExpired(now: Long = System.currentTimeMillis()): Int {
+        val n = writableDatabase.delete("blacklist", "until_ts>0 AND until_ts<=?", arrayOf(now.toString()))
         blCache = null
-        return writableDatabase.delete("blacklist", "until_ts>0 AND until_ts<=?", arrayOf(now.toString()))
+        return n
     }
 
     // Чёрный список читается на КАЖДЫЙ входящий звонок — в т.ч. из onScreenCall, у которого

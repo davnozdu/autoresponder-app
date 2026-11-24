@@ -75,9 +75,9 @@ object Llm {
         if (!s.llmEnabled || (mode == "local" && !localReady)) return null
         // Нечего спрашивать — не трогаем счётчик вообще.
         if (!primary && !backup && !localReady) return null
-        if (!hasQuota(s)) return null
-
+        // Локальная модель бесплатна — дневной лимит облачных запросов её не блокирует.
         if (mode == "local") return runLocal(context, prompt, system)
+        if (!hasQuota(s)) return if (mode == "auto" && localReady) runLocal(context, prompt, system) else null
 
         val online = NetworkUtil.isOnline(context)
         val canTryCloud = online && (mode != "auto" ||

@@ -133,6 +133,7 @@ object WaImporter {
             }
         } catch (e: Exception) {
             log.add("WA импорт: ошибка (${e.message})")
+            return Result(-1, -1)
         } finally {
             try { db.close() } catch (_: Exception) {}
         }

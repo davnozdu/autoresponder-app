@@ -66,15 +66,17 @@ object TgBots {
         return who in load(context.applicationContext)
     }
 
-    private fun load(app: Context): Set<String> {
+    @Synchronized private fun load(app: Context): Set<String> {
         val f = dbFile(app)
         val mtime = if (f.exists()) f.lastModified() else 0L
         if (mtime == stamp) return names
-        // Отметку ставим до разбора: не открылась база или сменилась схема — не долбимся
-        // в неё на каждое сообщение, ждём следующей копии.
-        stamp = mtime
-        if (mtime == 0L) { names = emptySet(); return names }
+        if (mtime == 0L) {
+            names = emptySet()
+            stamp = 0L
+            return names
+        }
         names = read(app, f)
+        stamp = mtime
         return names
     }
 

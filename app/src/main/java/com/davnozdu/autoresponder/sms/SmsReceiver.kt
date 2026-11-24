@@ -45,9 +45,15 @@ class SmsReceiver : BroadcastReceiver() {
         // базой приёмник рисковал не уложиться. Уносим в полосу журнала — порядок «сначала
         // записали, потом ответили» та же полоса и сохраняет.
         val ts = messages[0].timestampMillis
+        val appCtx = context.applicationContext
+        val pendingResult = goAsync()
         com.davnozdu.autoresponder.respond.EventQueue.submitMsg {
-            HistoryLogger.record(context.applicationContext, sender, "sms", "in", body)
-            Responder.handle(context.applicationContext, sender, body, Kind.SMS, subId, ts)
+            try {
+                HistoryLogger.record(appCtx, sender, "sms", "in", body)
+                Responder.handle(appCtx, sender, body, Kind.SMS, subId, ts)
+            } finally {
+                pendingResult.finish()
+            }
         }
     }
 }

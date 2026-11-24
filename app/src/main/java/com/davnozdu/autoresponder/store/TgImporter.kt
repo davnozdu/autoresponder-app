@@ -100,6 +100,7 @@ object TgImporter {
             }
         } catch (e: Exception) {
             log.add("TG импорт: ошибка (${e.message})")
+            return WaImporter.Result(-1, -1)
         } finally {
             try { db.close() } catch (_: Exception) {}
         }

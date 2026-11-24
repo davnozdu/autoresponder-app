@@ -72,10 +72,12 @@ class CallScreeningServiceImpl : CallScreeningService() {
         // приветствие отпуска не звучало никогда. "Отпуск" — по дизайну высший приоритет
         // (ClosedState.reason() проверяет его первым), карточке Принять/Отклонить тут не место:
         // владелец недоступен, должна играть только голосовая почта отпуска. Найдено аудитом.
+        val autoReplyActive = s.enabled && s.respondCalls && !AutoReplyState.isPaused(this)
+        val bl = if (autoReplyActive) HistoryDb.get(this).blacklistMatch(number, null) else null
         val screeningWindowTrigger = ScreeningPolicy.shouldScreen(
             s.screeningEnabled, inScreeningWindow, skipEarly) &&
             overlayOkEarly && !alreadyInCallEarly && !s.vacationModeEnabled
-        val likelyScreening = screeningWindowTrigger
+        val likelyScreening = autoReplyActive && bl == null && screeningWindowTrigger
         // История и диагностика — в фон: onScreenCall выполняется на главном потоке и должен
         // ответить системе быстро, а запись в SQLite + поиск имени в книге контактов небыстрые.
         bg.launch {
@@ -93,10 +95,8 @@ class CallScreeningServiceImpl : CallScreeningService() {
         // Главный тумблер и «отвечать на звонки» гейтят ВСЮ работу со звонками, включая чёрный
         // список. Иначе при выключенном автоответчике звонок из ЧС всё равно отклонялся, а SMS
         // не уходила (Responder.process выходит на !s.enabled) — звонки пропадали молча.
-        if (!s.enabled || !s.respondCalls) { respondAllow(callDetails); return }
-        if (AutoReplyState.isPaused(this)) { respondAllow(callDetails); return }
+        if (!autoReplyActive) { respondAllow(callDetails); return }
         // Чёрный список: онCalls=да -> пропускаем; нет -> отклоняем + SMS.
-        val bl = HistoryDb.get(this).blacklistMatch(number, null)
         if (bl != null) {
             // alreadyInCallEarly — та же причина, что и у screening/headset ниже: голосовой
             // автоответчик отвечает НА ВТОРУЮ линию (acceptRingingCall), а значит поставил бы

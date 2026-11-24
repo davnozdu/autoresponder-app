@@ -174,7 +174,12 @@ object MsgrShellHost {
         }
 
         fun finish(peer: String): Result {
-            near.finish(); far.finish()
+            var nearErr: Throwable? = null
+            try { near.finish() } catch (t: Throwable) { nearErr = t }
+            try { far.finish() } catch (t: Throwable) {
+                nearErr?.addSuppressed(t) ?: throw t
+            }
+            nearErr?.let { throw it }
             val file = File(dir, "Messenger_${safe(label)}_${safe(peer.ifBlank { "Unknown" })}_$stamp.wav")
             val partial = File(dir, ".$stamp.wav.partial")
             val frames = mix(partial, near, far)

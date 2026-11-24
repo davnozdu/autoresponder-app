@@ -59,6 +59,10 @@ class CallerCardReceiver : BroadcastReceiver() {
         // этому клиенту отменяется, и робот не скажет то же самое второй раз.
         val segs = SmsSender.send(context, number, text, subId)
         if (segs >= 0) {
+            // CrmText.all() предлагает клиенту ответить «ДА», чтобы позвать мастера — ставим
+            // состояние ASK, чтобы ответ клиента реально сработал как эскалация.
+            com.davnozdu.autoresponder.crm.CrmState.put(
+                context, number, com.davnozdu.autoresponder.crm.CrmState.Kind.ASK, lookup.records, "", lookup.lang)
             HistoryLogger.record(context, number, "sms", "out", text, auto = false)
             log.add("КАРТОЧКА $number — статус отправлен вручную ($segs сег): $text")
             CallerCardNotifier.sent(context, number, text)

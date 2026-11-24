@@ -53,7 +53,7 @@ object QuietHours {
         EventLog(context).add("Тихий час закончился: отвечаю на ${numbers.size} ночных звонков")
         // Через обычный конвейер: лимиты, ЧС и выбор SIM должны сработать как всегда,
         // а тихий час к этому времени уже не активен, и событие пройдёт дальше.
-        numbers.forEach { Responder.handle(context, it, null, Kind.CALL) }
+        numbers.forEach { Responder.handle(context, it, null, Kind.CALL, fromQuietHold = true) }
         // AlarmManager-будильник одноразовый; оставляем следующий запуск для
         // номеров, которые не удалось обработать с первой попытки.
         schedule(context, s)

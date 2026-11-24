@@ -34,10 +34,11 @@ object Responder {
     private const val DEFAULT_CALL_DROP =
         "Сейчас мы не можем ответить на звонок. Напишите нам сообщение, и мы свяжемся с вами в ближайшее время."
 
-    fun handle(context: Context, number: String?, incomingText: String?, kind: Kind, incomingSubId: Int = -1, eventAt: Long = System.currentTimeMillis()) {
+    fun handle(context: Context, number: String?, incomingText: String?, kind: Kind, incomingSubId: Int = -1, eventAt: Long = System.currentTimeMillis(), fromQuietHold: Boolean = false) {
         val app = context.applicationContext
         val who = number ?: return
-        val payload = org.json.JSONObject().put("number", who).put("text", incomingText.orEmpty()).put("subId", incomingSubId)
+        val payload = org.json.JSONObject().put("number", who).put("text", incomingText.orEmpty())
+            .put("subId", incomingSubId).put("quietHold", fromQuietHold)
         // Сборка сообщений (batchWaitMs, только для SMS — у звонка нечего накапливать):
         // ttl должен пережить окно тишины с запасом, иначе задержанное сообщение истечёт,
         // так и не дождавшись своей очереди.
@@ -102,7 +103,7 @@ object Responder {
         }
     }
 
-    internal suspend fun process(context: Context, number: String?, incomingText: String?, kind: Kind, incomingSubId: Int = -1, jobId: Long = 0, receivedAt: Long = System.currentTimeMillis()) {
+    internal suspend fun process(context: Context, number: String?, incomingText: String?, kind: Kind, incomingSubId: Int = -1, jobId: Long = 0, receivedAt: Long = System.currentTimeMillis(), fromQuietHold: Boolean = false) {
         val s = Settings(context)
         val log = EventLog(context)
         val tag = if (kind == Kind.CALL) "CALL" else "SMS"
@@ -111,7 +112,8 @@ object Responder {
         if (!s.enabled) return
         if (AutoReplyState.isPaused(context)) { log.add("$tag — пауза, пропуск"); return }
         // Звонок сюда попадает только после отклонения скринингом — делаем его видимым как MISSED.
-        if (kind == Kind.CALL) com.davnozdu.autoresponder.call.CallLogWriter.writeMissed(context, number)
+        // При утренней досылке из тихого часа (fromQuietHold) запись уже была добавлена ночью.
+        if (kind == Kind.CALL && !fromQuietHold) com.davnozdu.autoresponder.call.CallLogWriter.writeMissed(context, number)
         if (kind == Kind.CALL && !s.respondCalls) return
         if (kind == Kind.SMS && !s.respondSms) return
 
@@ -161,7 +163,7 @@ object Responder {
             val closedReason = ClosedState.reason(context, s)
             var override: String? = null
             var fallbackText: String? = null
-            var forceReply = false
+            var forceReply = fromQuietHold
             if (bl != null) {
                 if (kind == Kind.CALL) {
                     if (bl.onCalls) { log.add("CALL $norm — ЧС: пропускаем звонок"); return@withKey }
@@ -200,11 +202,9 @@ object Responder {
                 if (s.replyDelayMs > 0) delay(s.replyDelayMs)
                 val outText = finish(s, crmReply)
                 val slotCrm = s.slotForNumber(norm)
-                val segsCrm = SmsSender.send(context, norm, outText, SimUtil.resolveSubId(context, slotCrm), jobId = jobId)
+                val segsCrm = SmsSender.send(context, norm, outText, SimUtil.resolveSubId(context, slotCrm),
+                    jobId = jobId, historyChannel = "sms", limitKey = norm, timeoutHours = s.timeoutHours)
                 if (segsCrm >= 0) {
-                    store.markReplied(norm, s.timeoutHours)
-                    HistoryLogger.record(context, norm, "sms", "out", outText, auto = true)
-                    com.davnozdu.autoresponder.notif.DndStats.onAutoReply(context)
                     log.add("$tag $norm — ответ по CRM ($segsCrm сег): $outText")
                 } else {
                     log.add("$tag $norm — ОШИБКА отправки ответа по CRM")

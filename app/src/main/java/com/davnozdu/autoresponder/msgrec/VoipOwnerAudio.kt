@@ -91,11 +91,14 @@ internal class VoipOwnerAudio(private val uid: Int = 2000) : Closeable {
 
     private fun restore() {
         val saved = previousMute ?: return
-        adjustMute(saved)
-        check(isMuted() == saved) { "call output mute was not restored" }
-        output?.close()
-        output = null
-        previousMute = null
+        try {
+            adjustMute(saved)
+            check(isMuted() == saved) { "call output mute was not restored" }
+        } finally {
+            runCatching { output?.close() }
+            output = null
+            previousMute = null
+        }
     }
 
     override fun close() {

@@ -156,7 +156,7 @@ object LocalTranscriber {
     // ссылку в recognizer (новый transcribe() создаст свежий) и откладывает реальный .release()
     // в pendingRelease до того момента, когда последний decode отпустит счётчик.
     @Volatile private var recognizer: OfflineRecognizer? = null
-    private var pendingRelease: OfflineRecognizer? = null
+    private val pendingReleases = ArrayList<OfflineRecognizer>()
     private var activeDecodes = 0
     private const val IDLE_UNLOAD_MS = 60_000L
     // activeDecodes защищает только от release() во время decode, но НЕ сериализует сам
@@ -174,7 +174,9 @@ object LocalTranscriber {
     private const val CHUNK_SEC = 60
     private const val MAX_DECODE_SEC = 3600
     private val idleHandler = android.os.Handler(android.os.Looper.getMainLooper())
-    private val idleUnload = Runnable { release() }
+    // Уводим release() с главного потока: acquireRecognizer держит synchronized(this) на время
+    // загрузки ~670 МБ модели с диска, и ожидание этого лока на main-потоке даёт ANR.
+    private val idleUnload = Runnable { Thread({ release() }, "parakeet-idle-release").start() }
 
     private fun buildRecognizer(ctx: Context): OfflineRecognizer {
         val dir = modelDir(ctx)
@@ -210,8 +212,8 @@ object LocalTranscriber {
         synchronized(this) {
             if (activeDecodes > 0) activeDecodes--
             if (activeDecodes == 0) {
-                pendingRelease?.release()
-                pendingRelease = null
+                pendingReleases.forEach { runCatching { it.release() } }
+                pendingReleases.clear()
                 idleHandler.postDelayed(idleUnload, IDLE_UNLOAD_MS)
             }
         }
@@ -226,7 +228,7 @@ object LocalTranscriber {
             idleHandler.removeCallbacks(idleUnload)
             val r = recognizer ?: return
             recognizer = null
-            if (activeDecodes > 0) pendingRelease = r else r.release()
+            if (activeDecodes > 0) pendingReleases.add(r) else r.release()
         }
     }
 
@@ -257,7 +259,8 @@ object LocalTranscriber {
         // Страховка на случай, если probeDurationSec выше вернул null (не смог оценить),
         // а фактическая длительность всё равно оказалась чрезмерной — уже после аллокации,
         // но хотя бы не даём скормить такой файл recognizer'у.
-        if (sampleRate > 0 && shorts.size / sampleRate > MAX_DECODE_SEC) {
+        if (sampleRate <= 0) error("Некорректная частота дискретизации ($sampleRate Гц)")
+        if (shorts.size / sampleRate > MAX_DECODE_SEC) {
             error("Запись слишком длинная для локальной дешифровки (> ${MAX_DECODE_SEC / 60} мин)")
         }
         // Обрезка приветствия ПЕРЕД распознаванием — сам файл записи не меняется (см.

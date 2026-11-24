@@ -61,11 +61,14 @@ object CrmRoster {
         return map
     }
 
-    private fun save(context: Context, phones: List<String>, stamps: Map<String, String>) {
+    @Synchronized private fun save(context: Context, phones: List<String>, stamps: Map<String, String>) {
         val map = phones.associateWith { stamps[it].orEmpty() }
         try {
-            file(context).writeText(map.entries.joinToString("\n") { (k, v) ->
+            val f = file(context)
+            val tmp = File(f.parentFile, "$FILE.tmp")
+            tmp.writeText(map.entries.joinToString("\n") { (k, v) ->
                 if (v.isEmpty()) k else "$k\t$v" })
+            if (!tmp.renameTo(f)) { tmp.delete(); throw java.io.IOException("rename") }
             cache = map
         } catch (e: Exception) {
             EventLog(context).add("CRM реестр: не удалось сохранить (${e.message})")
@@ -103,7 +106,7 @@ object CrmRoster {
 
     fun namedCount(context: Context): Int = names(context).size
 
-    private fun saveNames(context: Context, names: Map<String, String>) {
+    @Synchronized private fun saveNames(context: Context, names: Map<String, String>) {
         try {
             // Табуляция и перевод строки — разделители формата файла. В имени из CRM они
             // разорвали бы строку, и половина справочника читалась бы мусором.
@@ -191,7 +194,7 @@ object CrmRoster {
      * @param ignoreThrottle обойти 15-минутный порог, но сохранить ETag: неизменившийся
      *        реестр вернётся как 304, и на флеш ничего не ляжет.
      */
-    fun sync(context: Context, force: Boolean = false, ignoreThrottle: Boolean = force): Boolean {
+    @Synchronized fun sync(context: Context, force: Boolean = false, ignoreThrottle: Boolean = force): Boolean {
         val s = Settings(context)
         if (!s.crmReady) return false
         if (!ignoreThrottle && !dueForSync(context)) return false

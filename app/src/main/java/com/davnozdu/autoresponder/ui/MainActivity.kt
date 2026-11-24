@@ -782,22 +782,24 @@ fun AppScreen() {
                         }
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (schedMode == 0) Text("Закрыто с")
-                    OutlinedButton(onClick = {
-                        pickTime(ctx, startMin) { startMin = it; s.scheduleStartMin = it }
-                    }) { Text(fmtMin(startMin)) }
-                    if (schedMode == 0) Text("до")
-                    if (schedMode == 0) OutlinedButton(onClick = {
-                        pickTime(ctx, endMin) { endMin = it; s.scheduleEndMin = it }
-                    }) { Text(fmtMin(endMin)) }
+                if (schedMode == 0) {
+                    Row(verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Закрыто с")
+                        OutlinedButton(onClick = {
+                            pickTime(ctx, startMin) { startMin = it; s.scheduleStartMin = it }
+                        }) { Text(fmtMin(startMin)) }
+                        Text("до")
+                        OutlinedButton(onClick = {
+                            pickTime(ctx, endMin) { endMin = it; s.scheduleEndMin = it }
+                        }) { Text(fmtMin(endMin)) }
+                    }
+                    Text(
+                        if (startMin > endMin) "Активно ${fmtMin(startMin)} → ${fmtMin(endMin)} (через полночь)"
+                        else "Активно ${fmtMin(startMin)} → ${fmtMin(endMin)}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
                 }
-                Text(
-                    if (startMin > endMin) "Активно ${fmtMin(startMin)} → ${fmtMin(endMin)} (через полночь)"
-                    else "Активно ${fmtMin(startMin)} → ${fmtMin(endMin)}",
-                    style = MaterialTheme.typography.bodySmall
-                )
             }
 
             ExpandableSection("Скрининг звонков") {
@@ -914,6 +916,33 @@ fun AppScreen() {
                     s.screeningGreetingTextEn, { s.screeningGreetingTextEn = it },
                     s.screeningGreetingLangEn, { s.screeningGreetingLangEn = it },
                     s.screeningHoldFileEn, { s.screeningHoldFileEn = it })
+            }
+
+            ExpandableSection("Голосовая почта (после переброса)") {
+                Text("Приветствие после нажатия «Перебросить на автоответчик» или по истечении "
+                    + "таймаута скрининга (проигрывается один раз, следом стартует запись):",
+                    style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(8.dp))
+                GreetingLangSlot(ctx, scope, "Чешский", "cs",
+                    s.voicemailGreetingSourceCs, { s.voicemailGreetingSourceCs = it },
+                    s.voicemailGreetingFileCs, { s.voicemailGreetingFileCs = it },
+                    s.voicemailGreetingTextCs, { s.voicemailGreetingTextCs = it },
+                    s.voicemailGreetingLangCs, { s.voicemailGreetingLangCs = it },
+                    slotPrefix = "voicemail")
+                Spacer(Modifier.height(12.dp))
+                GreetingLangSlot(ctx, scope, "Русский", "ru",
+                    s.voicemailGreetingSourceRu, { s.voicemailGreetingSourceRu = it },
+                    s.voicemailGreetingFileRu, { s.voicemailGreetingFileRu = it },
+                    s.voicemailGreetingTextRu, { s.voicemailGreetingTextRu = it },
+                    s.voicemailGreetingLangRu, { s.voicemailGreetingLangRu = it },
+                    slotPrefix = "voicemail")
+                Spacer(Modifier.height(12.dp))
+                GreetingLangSlot(ctx, scope, "English", "en",
+                    s.voicemailGreetingSourceEn, { s.voicemailGreetingSourceEn = it },
+                    s.voicemailGreetingFileEn, { s.voicemailGreetingFileEn = it },
+                    s.voicemailGreetingTextEn, { s.voicemailGreetingTextEn = it },
+                    s.voicemailGreetingLangEn, { s.voicemailGreetingLangEn = it },
+                    slotPrefix = "voicemail")
             }
 
             ExpandableSection("Управление по SMS") {

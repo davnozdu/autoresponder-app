@@ -210,22 +210,36 @@ object NotifResponder {
         }
         val forceReply = bl != null
 
+        // «Владелец сам отвечает» проверяем ПЕРЕД CRM (как в Responder.kt): иначе CRM-ответ
+        // уходил даже когда владелец уже нажал «Отвечаю я» или ответил сам.
+        val histKeyEarly = if (channel == Channel.MESSAGES) key else sender.trim()
+        if (com.davnozdu.autoresponder.respond.Handoff.blocked(context, histKeyEarly, inCh, receivedAt)) {
+            log.add("NOTIF[$tag] — отвечает владелец, автоответ отменён"); return
+        }
+
         // CRM: статус заказа. Номера в уведомлении мессенджера нет — он берётся из
         // телефонной книги по имени отправителя (контакта нет — в CRM не идём).
         // Проверяется ДО гейта «сейчас открыто»: отвечать статусом днём разрешает
-        // отдельный тумблер.
-        val histKeyEarly = if (channel == Channel.MESSAGES) key else sender.trim()
+        // отдельный тумблер. Выполняется под NumberLock и с проверкой лимита ДО CrmGate.reply,
+        // чтобы дубли/лимит не мутировали CrmState и не слали лишние заявки в CRM.
         val crmPhones = com.davnozdu.autoresponder.crm.CrmGate.phonesFor(
             context, number, if (channel == Channel.MESSAGES) null else sender)
-        // Считаем ДО обращения к CrmGate: обработав «ДА», он состояние разговора стирает,
-        // и после вызова отличить эскалацию от обычного вопроса уже нельзя.
-        val crmEscalating = com.davnozdu.autoresponder.crm.CrmGate.isEscalation(context, histKeyEarly, text)
-        com.davnozdu.autoresponder.store.RuntimeDb.get(context).state(jobId,"external","Обработка CRM")
-        val crmReply = com.davnozdu.autoresponder.crm.CrmGate.reply(
-            context, s, histKeyEarly, crmPhones, text, inCh, closedReason != null)
-        if (crmReply == null) com.davnozdu.autoresponder.store.RuntimeDb.get(context).state(jobId,"running")
-        if (crmReply != null) {
+        if (crmPhones.isNotEmpty()) {
+            var handledByCrm = false
             NumberLock.withKey(key) {
+                val crmEscalating = com.davnozdu.autoresponder.crm.CrmGate.isEscalation(context, histKeyEarly, text)
+                if (!crmEscalating &&
+                    store0(context).replyMode(key, s.maxReplies, s.timeoutHours, s.warnEnabled) == ReplyMode.SILENT) {
+                    return@withKey
+                }
+                com.davnozdu.autoresponder.store.RuntimeDb.get(context).state(jobId,"external","Обработка CRM")
+                val crmReply = com.davnozdu.autoresponder.crm.CrmGate.reply(
+                    context, s, histKeyEarly, crmPhones, text, inCh, closedReason != null)
+                if (crmReply == null) {
+                    com.davnozdu.autoresponder.store.RuntimeDb.get(context).state(jobId,"running")
+                    return@withKey
+                }
+                handledByCrm = true
                 // RCS и SMS Google Messages могут доставить одно сообщение двумя путями;
                 // CRM должен использовать тот же namespace, что и SmsReceiver.
                 val crmDedupKey = if (channel == Channel.MESSAGES)
@@ -234,13 +248,6 @@ object NotifResponder {
                     "crm:$key:${text.trim()}"
                 if (!Dedup.claim(crmDedupKey)) {
                     log.add("NOTIF[$tag] $key — дубль, ответ по CRM пропущен"); return@withKey
-                }
-                // Лимит действует и на ответы по CRM — иначе одинаковые «ну что там?»
-                // получали бы ответ бесконечно. Но «ДА» он не глушит: клиент уверен,
-                // что его услышали, а заявки нет — худший из возможных исходов.
-                if (!crmEscalating &&
-                    store0(context).replyMode(key, s.maxReplies, s.timeoutHours, s.warnEnabled) == ReplyMode.SILENT) {
-                    log.add("NOTIF[$tag] $key — лимит/таймаут, ответ по CRM пропущен"); return@withKey
                 }
                 val outText = Responder.finish(s, crmReply)
                 if (EventQueue.beforeSend(context, jobId) && tryRemoteInputReply(context, action, outText)) {
@@ -255,12 +262,9 @@ object NotifResponder {
                     log.add("NOTIF[$tag] $key — ответ по CRM не ушёл (нет кнопки «Ответить»)")
                 }
             }
-            return
+            if (handledByCrm) return
         }
 
-        if (com.davnozdu.autoresponder.respond.Handoff.blocked(context, histKeyEarly, inCh, receivedAt)) {
-            log.add("NOTIF[$tag] — отвечает владелец, автоответ отменён"); return
-        }
         if (!forceReply && closedReason == null) {
             log.add("NOTIF[$tag] ${sender.take(16)} — сейчас открыто (не DND/не расписание), пропуск"); return
         }

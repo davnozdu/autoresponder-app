@@ -24,7 +24,6 @@ import java.util.Locale
 object CallRecordingImporter {
     private val REC_DIRS = listOf(
         "/sdcard/Music/Recordings/Call Recordings",
-        "/storage/emulated/0/Music/Recordings/Call Recordings",
         "/sdcard/MIUI/sound_recorder/call_rec",
         RESCUED_DIR,
     )

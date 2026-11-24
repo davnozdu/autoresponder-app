@@ -26,18 +26,16 @@ object ScreeningPolicy {
     fun activeBySchedule(nowMin: Int, dayOfWeek: Int, workDaysMask: Int,
                           workStart: Int, workEnd: Int): Boolean {
         val isWorkDay = (workDaysMask and (1 shl dayOfWeek)) != 0
+        val prevDay = if (dayOfWeek == 1) 7 else dayOfWeek - 1
+        val isPrevWorkDay = (workDaysMask and (1 shl prevDay)) != 0
         // НЕ TimeWindow.contains целиком: та трактует start==end как «весь день» (так и
         // нужно у ClosedState/тихого часа), а у скрининга это намеренная тихая деградация —
         // «окно не настроено — никогда не активно» (см. RulesTest, «совпадающие границы»).
-        // Раньше «nowMin in workStart until workEnd» на окне через полночь (например
-        // 20:00–02:00, start > end) давал пустой диапазон — никогда не true, хотя UI такое
-        // окно выставить позволяет. Найдено аудитом. Оставляем свою старую семантику для
-        // start==end и start<end, добавляем только недостающий case «через полночь».
-        val inHours = when {
+        // Для окна через полночь (start > end) часть после полуночи относится к предыдущему дню.
+        return when {
             workStart == workEnd -> false
-            workStart < workEnd -> nowMin in workStart until workEnd
-            else -> nowMin >= workStart || nowMin < workEnd
+            workStart < workEnd -> isWorkDay && nowMin in workStart until workEnd
+            else -> (isWorkDay && nowMin >= workStart) || (isPrevWorkDay && nowMin < workEnd)
         }
-        return isWorkDay && inHours
     }
 }

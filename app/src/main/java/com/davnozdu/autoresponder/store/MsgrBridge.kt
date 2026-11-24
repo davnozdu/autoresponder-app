@@ -320,7 +320,9 @@ object MsgrBridge {
             !wait -> true
             else -> resp.lastModifiedSafe() > before
         }
-        p.edit().putLong(K_NEXT_TRY, now + if (answered) MIN_GAP_MS else RETRY_GAP_MS).apply()
+        if (import) {
+            p.edit().putLong(K_NEXT_TRY, now + if (answered) MIN_GAP_MS else RETRY_GAP_MS).apply()
+        }
         if (total > 0) log.add("Мост: добавлено $total сообщений в журнал")
         return total
     }

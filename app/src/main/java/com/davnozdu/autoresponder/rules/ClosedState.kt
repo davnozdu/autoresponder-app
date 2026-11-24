@@ -50,9 +50,16 @@ object ClosedState {
                          windowStart: Int, windowEnd: Int): Boolean {
         if (mode == 1) {
             // Рабочие часы/дни: «закрыто», если НЕ рабочий день ИЛИ вне рабочих часов.
+            // Для ночных смен (workStart > workEnd) хвост после полуночи проверяем по вчерашнему дню.
             val isWorkDay = (workDaysMask and (1 shl dayOfWeek)) != 0
-            val inHours = nowMin in workStart until workEnd
-            return !(isWorkDay && inHours)
+            val prevDay = if (dayOfWeek == 1) 7 else dayOfWeek - 1
+            val isPrevWorkDay = (workDaysMask and (1 shl prevDay)) != 0
+            val inWork = when {
+                workStart == workEnd -> false
+                workStart < workEnd -> isWorkDay && nowMin in workStart until workEnd
+                else -> (isWorkDay && nowMin >= workStart) || (isPrevWorkDay && nowMin < workEnd)
+            }
+            return !inWork
         }
         // Одинаковые границы = окно на целые сутки (раньше «закрыто» не наступало никогда),
         // переход через полночь — там же, в TimeWindow: тем же правилом живёт тихий час.

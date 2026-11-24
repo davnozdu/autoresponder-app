@@ -856,6 +856,11 @@ class Settings(context: Context) {
                 is Long -> { o.put("t", "l"); o.put("v", v) }
                 is Float -> { o.put("t", "f"); o.put("v", v.toDouble()) }
                 is String -> { o.put("t", "s"); o.put("v", v) }
+                is Set<*> -> {
+                    val arr = org.json.JSONArray()
+                    v.filterIsInstance<String>().forEach { arr.put(it) }
+                    o.put("t", "ss"); o.put("v", arr)
+                }
                 else -> continue
             }
             root.put(k, o)
@@ -886,6 +891,12 @@ class Settings(context: Context) {
                     "l" -> e.putLong(k, o.getLong("v"))
                     "f" -> e.putFloat(k, o.getDouble("v").toFloat())
                     "s" -> e.putString(k, o.getString("v"))
+                    "ss" -> {
+                        val arr = o.getJSONArray("v")
+                        val set = LinkedHashSet<String>()
+                        for (i in 0 until arr.length()) set.add(arr.getString(i))
+                        e.putStringSet(k, set)
+                    }
                 }
             }
             e.apply()

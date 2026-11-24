@@ -101,8 +101,9 @@ object Backup {
             val safetyDir=File(context.filesDir,"restore-safety").apply { mkdirs() }
             val safety=File(safetyDir,"history-${System.currentTimeMillis()}.db")
             snapshot(context,safety)
-            val db=HistoryDb.get(context).writableDatabase
-            restoreTables(db, staging)
+            val histDb = HistoryDb.get(context)
+            restoreTables(histDb.writableDatabase, staging)
+            histDb.invalidateCaches()
             PersonThreads.invalidate()
             safetyDir.listFiles()?.sortedByDescending { it.name }?.drop(3)?.forEach { it.delete() }
             EventLog(context).add("BACKUP: восстановлено ${backup.name}; предыдущая база сохранена в restore-safety")
@@ -140,7 +141,7 @@ object Backup {
         return (if(at==0L) "Проверенный бэкап ещё не создан" else "Проверен: ${p.getString("verified_name","")}") +
             if(error.isBlank()) "" else "\nОшибка: $error"
     }
-    private val TABLES=listOf("events","blacklist","qa","bl_pending","sms_hold","inbox_done","am_rec")
+    private val TABLES=listOf("events","blacklist","qa","bl_pending","sms_hold","inbox_done","am_rec","rec_linked")
 
     /** Запланировать следующий ежедневный бэкап (идемпотентно). */
     fun schedule(context: Context) {
