@@ -1,5 +1,7 @@
 # AutoResponder (app)
 
+[![Sponsor](https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-EA4AAA?logo=github&logoColor=white)](https://github.com/sponsors/davnozdu)
+
 Контекст для следующих LLM по записи мессенджеров и отказу от `meta-overlayfs`: [AGENTS.md](AGENTS.md).
 
 Android-приложение: автоответчик на звонки, SMS и сообщения мессенджеров (RCS/WhatsApp/Telegram),
@@ -519,3 +521,13 @@ env `KEYSTORE_FILE`/`KEYSTORE_PASSWORD`/`KEY_ALIAS`, иначе debug-подпи
 Через KernelSU-модуль (рекомендуется): ставит APK, выдаёт права, назначает роль `CALL_SCREENING`,
 включает доступ к уведомлениям, добавляет в Doze whitelist, выдаёт доступ к файлам, самообновляется.
 Модуль: https://github.com/davnozdu/autoresponder-ksu-module
+
+## Поддержать проект
+
+Проект делается один, в свободное время и бесплатно. Если он сэкономил вам время —
+можно отблагодарить:
+
+- **GitHub Sponsors**: https://github.com/sponsors/davnozdu — разово или ежемесячно
+- **PayPal**: https://paypal.me/davnozdu
+
+[![Sponsor](https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-EA4AAA?logo=github&logoColor=white)](https://github.com/sponsors/davnozdu)
