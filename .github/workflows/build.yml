@@ -3,6 +3,10 @@ name: Build APK
 on:
   push:
     branches: [ '**' ]      # рабочие ветки тоже собираем: локально Android SDK есть не всегда
+    paths-ignore:
+      - '**.md'
+      - '.github/FUNDING.yml'
+      - 'LICENSE*'
   pull_request:
     branches: [ main ]
   workflow_dispatch:
@@ -19,7 +23,7 @@ jobs:
       # packages: '' — иначе действие по умолчанию ставит пакет `tools`, а Google его
       # убрал: 15.09 сборка встала на «Failed to find package 'tools'». Платформа и
       # build-tools и так есть в образе ubuntu-latest, действию остаётся принять лицензии.
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4
         with:
           packages: ''
       - run: chmod +x ./gradlew
